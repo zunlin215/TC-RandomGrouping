@@ -1,0 +1,1208 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>互動式抽籤分組系統</title>
+  <!-- 載入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 Google Fonts 繁體中文字型 Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700;900&display=swap" rel="stylesheet" />
+
+  <style>
+    body {
+      font-family: 'Noto Sans TC', sans-serif;
+      background-color: #0f172a; /* slate-900 */
+      color: #f8fafc;
+    }
+
+    /* 抽籤鎖定時的彈跳發光動畫 */
+    @keyframes popLock {
+      0% {
+        transform: scale(0.82);
+        opacity: 0.4;
+      }
+      55% {
+        transform: scale(1.06);
+        opacity: 1;
+      }
+      100% {
+        transform: scale(1);
+        opacity: 1;
+      }
+    }
+
+    .animate-pop-lock {
+      animation: popLock 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* 滾動中插槽的微震動與流光邊框 */
+    @keyframes slotPulse {
+      0%, 100% {
+        border-color: rgba(99, 102, 241, 0.75);
+        box-shadow: 0 0 12px rgba(99, 102, 241, 0.25);
+      }
+      50% {
+        border-color: rgba(244, 63, 94, 0.75);
+        box-shadow: 0 0 14px rgba(244, 63, 94, 0.25);
+      }
+    }
+
+    .slot-rolling {
+      animation: slotPulse 0.35s infinite ease-in-out;
+      background: linear-gradient(90deg, rgba(30, 41, 59, 0.95), rgba(51, 65, 85, 0.95), rgba(30, 41, 59, 0.95));
+    }
+
+    /* 自訂捲軸樣式 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-indigo-500 selection:text-white">
+
+  <!-- 頂部導覽與操作列 -->
+  <header class="sticky top-0 z-30 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 shadow-lg">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <!-- 標題區 -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 via-purple-500 to-rose-500 flex items-center justify-center shadow-md shadow-indigo-500/20">
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-2">
+            即時互動抽籤分組系統
+            <span id="ruleBadge" class="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-500/15 text-rose-300 border border-rose-500/30">
+              每組 2 位女生（含組長）
+            </span>
+          </h1>
+          <p id="summaryStats" class="text-xs text-slate-400">
+            總人數 28 人（組長 5 人 + 組員 23 人）｜分 5 組，每組 5~6 人
+          </p>
+        </div>
+      </div>
+
+      <!-- 功能按鈕群 -->
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- 音效開關 -->
+        <button id="soundToggleBtn" type="button" title="切換音效"
+          class="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition active:scale-95 flex items-center gap-1.5 text-sm font-medium">
+          <span id="soundIcon">🔊</span>
+          <span class="hidden md:inline" id="soundLabel">音效開</span>
+        </button>
+
+        <!-- 名單與規則設定 -->
+        <button id="openSettingsBtn" type="button"
+          class="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition active:scale-95 flex items-center gap-1.5 text-sm font-semibold shadow-sm">
+          <span>⚙️</span>
+          <span>名單與人數設定</span>
+        </button>
+
+        <!-- 一鍵依序全抽 -->
+        <button id="drawAllBtn" type="button"
+          class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-40 disabled:cursor-not-allowed text-white transition active:scale-95 flex items-center gap-1.5 text-sm font-bold shadow-lg shadow-indigo-600/25">
+          <span>⚡</span>
+          <span>一鍵依序全抽</span>
+        </button>
+
+        <!-- 重置抽籤 -->
+        <button id="resetBtn" type="button"
+          class="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-rose-950/60 text-slate-200 hover:text-rose-200 border border-slate-700 hover:border-rose-800/70 transition active:scale-95 flex items-center gap-1.5 text-sm font-semibold">
+          <span>🔄</span>
+          <span>重置抽籤</span>
+        </button>
+
+        <!-- 複製結果 -->
+        <button id="copyResultBtn" type="button"
+          class="px-3.5 py-2.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white transition active:scale-95 flex items-center gap-1.5 text-sm font-semibold shadow-md shadow-emerald-900/30">
+          <span>📋</span>
+          <span class="hidden sm:inline">複製分組結果</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 提示橫幅（若名單人數不足以滿足規則時顯示） -->
+  <div id="globalWarningBanner" class="hidden bg-amber-500/15 border-b border-amber-500/30 px-4 py-2.5 text-amber-200 text-sm text-center font-medium">
+  </div>
+
+  <!-- 主內容區塊：左側 70% 分組舞台 + 右側 30% 待抽名單池 -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-6 flex flex-col lg:flex-row gap-6">
+
+    <!-- 左側舞台區：五組卡片 -->
+    <section class="w-full lg:w-[70%] flex flex-col">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-base sm:text-lg font-bold text-slate-200 flex items-center gap-2">
+          <span class="w-2 h-5 rounded-full bg-indigo-500 inline-block"></span>
+          分組舞台（共 5 組）
+        </h2>
+        <span id="drawProgressText" class="text-xs sm:text-sm font-medium text-slate-400 bg-slate-800/80 px-3 py-1 rounded-full border border-slate-700/70">
+          已完成 0 / 5 組
+        </span>
+      </div>
+
+      <!-- 五組卡片網格 -->
+      <div id="teamsGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
+        <!-- 由 JS 動態渲染第一組至第五組 -->
+      </div>
+    </section>
+
+    <!-- 右側名單池：待抽人員名單（即時反黑） -->
+    <aside class="w-full lg:w-[30%] flex flex-col">
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl lg:sticky lg:top-24 flex flex-col gap-5">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+          <div>
+            <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+              <span>👥</span>
+              <span>待抽人員名單</span>
+            </h2>
+            <p class="text-xs text-slate-400 mt-0.5">抽出後名單將即時反黑並標註組別</p>
+          </div>
+          <span id="poolTotalCounter" class="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 text-xs font-bold border border-slate-700">
+            剩餘 23 / 23
+          </span>
+        </div>
+
+        <!-- 女生待抽名單 -->
+        <div>
+          <div class="flex items-center justify-between mb-2.5">
+            <span class="text-sm font-bold text-rose-300 flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+              女生名單
+            </span>
+            <span id="femaleCounter" class="text-xs font-semibold px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/25">
+              剩餘 8 / 8 人
+            </span>
+          </div>
+          <div id="femalePoolList" class="flex flex-wrap gap-2">
+            <!-- 由 JS 動態渲染女生名牌 -->
+          </div>
+        </div>
+
+        <!-- 男生待抽名單 -->
+        <div class="border-t border-slate-800/80 pt-4">
+          <div class="flex items-center justify-between mb-2.5">
+            <span class="text-sm font-bold text-sky-300 flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-sky-500"></span>
+              男生名單
+            </span>
+            <span id="maleCounter" class="text-xs font-semibold px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/25">
+              剩餘 15 / 15 人
+            </span>
+          </div>
+          <div id="malePoolList" class="flex flex-wrap gap-2">
+            <!-- 由 JS 動態渲染男生名牌 -->
+          </div>
+        </div>
+      </div>
+    </aside>
+
+  </main>
+
+  <!-- 名單與人數設定 Modal -->
+  <div id="settingsModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 overflow-y-auto">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-3xl w-full shadow-2xl overflow-hidden my-auto">
+      <!-- Modal Header -->
+      <div class="px-6 py-4 bg-slate-800/80 border-b border-slate-700 flex items-center justify-between">
+        <h3 class="text-lg font-bold text-white flex items-center gap-2">
+          <span>⚙️</span>
+          <span>名單與分組規則設定</span>
+        </h3>
+        <button id="closeSettingsBtn" type="button" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-700 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-6 space-y-6 max-h-[78vh] overflow-y-auto">
+        <!-- 即時人數檢核提示框 -->
+        <div id="modalValidationBox" class="p-3.5 rounded-xl border text-sm transition-all">
+          <!-- 由 JS 動態更新人數檢核狀態 -->
+        </div>
+
+        <!-- 規則切換開關 -->
+        <div class="bg-slate-800/60 border border-slate-700/80 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <label for="leaderCountsTowardQuota" class="font-bold text-slate-100 text-sm cursor-pointer flex items-center gap-2">
+              <input id="leaderCountsTowardQuota" type="checkbox" checked
+                class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 bg-slate-700 border-slate-600 cursor-pointer" />
+              <span>組長計入每組 2 位女生名額</span>
+            </label>
+            <p id="ruleExplanationText" class="text-xs text-slate-400 mt-1 pl-6">
+              勾選時：若組長為女生，本組再抽 1 位女生；若組長為男生，本組抽 2 位女生（最終每組固定 2 女）。
+            </p>
+          </div>
+          <button id="loadDefaultBtn" type="button"
+            class="self-start sm:self-center px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-semibold text-slate-200 transition shrink-0">
+            恢復預設範例名單
+          </button>
+        </div>
+
+        <!-- 五位既定組長設定 -->
+        <div>
+          <h4 class="text-sm font-bold text-slate-200 mb-3 flex items-center gap-2">
+            <span>👑</span>
+            <span>五組既定組長設定</span>
+          </h4>
+          <div id="leadersFormGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <!-- 由 JS 動態產生 5 組組長輸入框與性別切換 -->
+          </div>
+        </div>
+
+        <!-- 待抽組員名單輸入（左右兩欄） -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- 女生組員名單 -->
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label for="femaleTextarea" class="text-sm font-bold text-rose-300 flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+                待抽女生名單（一行一位）
+              </label>
+              <span id="modalFemaleCount" class="text-xs text-slate-400">0 人</span>
+            </div>
+            <textarea id="femaleTextarea" rows="7" placeholder="請輸入女生姓名，每行一位..."
+              class="w-full rounded-xl bg-slate-950 border border-slate-700 focus:border-rose-500 focus:ring-1 focus:ring-rose-500 text-slate-100 text-sm p-3 leading-relaxed outline-none transition"></textarea>
+          </div>
+
+          <!-- 男生組員名單 -->
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label for="maleTextarea" class="text-sm font-bold text-sky-300 flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-sky-500"></span>
+                待抽男生名單（一行一位）
+              </label>
+              <span id="modalMaleCount" class="text-xs text-slate-400">0 人</span>
+            </div>
+            <textarea id="maleTextarea" rows="7" placeholder="請輸入男生姓名，每行一位..."
+              class="w-full rounded-xl bg-slate-950 border border-slate-700 focus:border-sky-500 focus:ring-1 focus:ring-sky-500 text-slate-100 text-sm p-3 leading-relaxed outline-none transition"></textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-6 py-4 bg-slate-800/80 border-t border-slate-700 flex items-center justify-end gap-3">
+        <button id="cancelSettingsBtn" type="button"
+          class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm font-semibold transition">
+          取消
+        </button>
+        <button id="saveSettingsBtn" type="button"
+          class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold shadow-lg shadow-indigo-600/25 transition">
+          套用設定並重置抽籤
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 輕量提示 Toast 訊息框（取代 alert） -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    /**
+     * ============================================================================
+     * 預設範例名單與全域狀態管理
+     * 總計 28 人（5 位組長 + 23 位待抽組員）：
+     *   - 組長 5 位：2 女、3 男
+     *   - 待抽女生：8 位；待抽男生：15 位
+     *   - 分為 5 組：3 組共 6 人（1 組長 + 5 組員）、2 組共 5 人（1 組長 + 4 組員）
+     *   - 每組最終皆包含 2 位女生（含組長）
+     * ============================================================================
+     */
+    const DEFAULT_DATA = {
+      leaders: [
+        { teamIndex: 0, teamName: '第一組', name: '老闆', gender: 'M' },
+        { teamIndex: 1, teamName: '第二組', name: '劉總', gender: 'M' },
+        { teamIndex: 2, teamName: '第三組', name: '俊翔', gender: 'M' },
+        { teamIndex: 3, teamName: '第四組', name: '崇林', gender: 'M' },
+        { teamIndex: 4, teamName: '第五組', name: '冠廷', gender: 'M' }
+      ],
+      females: [
+        '秘書', '許珈寧', '林姸妤', '廖惟筑',
+        '許可欣', '曾宇凡', '高天嬌', '周雅玲', '陳麗思' , '梁瑜芳'
+      ],
+      males: [
+        '郭德侯', '吳駿凱', '劉尊文', '鄭育銘', '姜仲軒',
+        '黃威龍', '林希明', '蔡博宇', '何進彥', '范子揚',
+        '卓勝賢', '陳守仁', '林鉦桐'
+      ],
+      leaderCountsTowardQuota: true
+    };
+
+    // 應用程式核心狀態
+    const state = {
+      leaderCountsTowardQuota: true,
+      soundEnabled: true,
+      isDrawing: false,      // 防止同時多組並發抽籤
+      isAutoDrawingAll: false,
+      teams: [],             // 5 組狀態資料
+      pool: []               // 所有待抽人員物件 { id, name, gender, assignedTeam }
+    };
+
+    /**
+     * ============================================================================
+     * Web Audio API 音效合成器（無需外部音檔）
+     * ============================================================================
+     */
+    const SoundFX = {
+      ctx: null,
+      init() {
+        if (!this.ctx) {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          if (AudioContext) this.ctx = new AudioContext();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      },
+      // 老虎機滾動滴答聲
+      playTick() {
+        if (!state.soundEnabled) return;
+        try {
+          this.init();
+          if (!this.ctx) return;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(520 + Math.random() * 140, this.ctx.currentTime);
+          gain.gain.setValueAtTime(0.04, this.ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.045);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start();
+          osc.stop(this.ctx.currentTime + 0.045);
+        } catch (e) { /* 忽略瀏覽器音訊限制錯誤 */ }
+      },
+      // 單一組員鎖定時的清脆提示音
+      playLock(stepIndex = 0) {
+        if (!state.soundEnabled) return;
+        try {
+          this.init();
+          if (!this.ctx) return;
+          const notes = [523.25, 587.33, 659.25, 783.99, 880.0]; // C5, D5, E5, G5, A5
+          const freq = notes[stepIndex % notes.length];
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+          gain.gain.setValueAtTime(0.11, this.ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.22);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start();
+          osc.stop(this.ctx.currentTime + 0.22);
+        } catch (e) {}
+      },
+      // 整組完成時的和弦音效
+      playComplete() {
+        if (!state.soundEnabled) return;
+        try {
+          this.init();
+          if (!this.ctx) return;
+          [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            const start = this.ctx.currentTime + idx * 0.05;
+            osc.frequency.setValueAtTime(freq, start);
+            gain.gain.setValueAtTime(0.09, start);
+            gain.gain.exponentialRampToValueAtTime(0.001, start + 0.35);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(start);
+            osc.stop(start + 0.35);
+          });
+        } catch (e) {}
+      }
+    };
+
+    /**
+     * ============================================================================
+     * 工具函式：Toast 通知、洗牌演算法
+     * ============================================================================
+     */
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      const colorMap = {
+        info: 'bg-slate-800 border-slate-600 text-slate-100',
+        success: 'bg-emerald-900/95 border-emerald-500/60 text-emerald-100',
+        warning: 'bg-amber-900/95 border-amber-500/60 text-amber-100',
+        error: 'bg-rose-900/95 border-rose-500/60 text-rose-100'
+      };
+      toast.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-sm font-medium flex items-center gap-2 transition-all duration-300 translate-y-2 opacity-0 ${colorMap[type] || colorMap.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('translate-y-2', 'opacity-0');
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    // Fisher-Yates 洗牌演算法
+    function shuffleArray(arr) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    /**
+     * ============================================================================
+     * 初始化與分配各組目標人數計算
+     * ============================================================================
+     */
+    function initializeData(leadersConfig, femaleNames, maleNames, leaderCountsTowardQuota) {
+      state.leaderCountsTowardQuota = leaderCountsTowardQuota;
+      state.isDrawing = false;
+      state.isAutoDrawingAll = false;
+
+      // 建立待抽人員名單物件
+      const pool = [];
+      let uid = 1;
+      femaleNames.forEach(name => {
+        const clean = name.trim();
+        if (clean) pool.push({ id: `f_${uid++}`, name: clean, gender: 'F', assignedTeam: null });
+      });
+      maleNames.forEach(name => {
+        const clean = name.trim();
+        if (clean) pool.push({ id: `m_${uid++}`, name: clean, gender: 'M', assignedTeam: null });
+      });
+      state.pool = pool;
+
+      // 計算 5 組各自的組員名額：
+      // 若有 M 位待抽組員，base = floor(M / 5)，remainder = M % 5
+      // 前 remainder 組分配 base + 1 位組員，其餘分配 base 位組員
+      const totalMembersToDraw = pool.length;
+      const baseSlots = Math.floor(totalMembersToDraw / 5);
+      const remainder = totalMembersToDraw % 5;
+
+      state.teams = leadersConfig.map((leader, idx) => {
+        const memberSlotsCount = baseSlots + (idx < remainder ? 1 : 0);
+        // 計算本組需要抽出的女生人數
+        let requiredFemalesToDraw = 2;
+        if (leaderCountsTowardQuota && leader.gender === 'F') {
+          requiredFemalesToDraw = 1;
+        }
+        // 防止女生名額超過本組總組員插槽數
+        requiredFemalesToDraw = Math.min(requiredFemalesToDraw, memberSlotsCount);
+        const requiredMalesToDraw = Math.max(0, memberSlotsCount - requiredFemalesToDraw);
+
+        return {
+          teamIndex: idx,
+          teamName: leader.teamName,
+          leader: { name: leader.name.trim() || `組長${idx + 1}`, gender: leader.gender },
+          memberSlotsCount,          // 需抽出的組員數（例如 4 或 5）
+          targetTotalSize: memberSlotsCount + 1, // 含組長總人數（例如 5 或 6）
+          requiredFemalesToDraw,
+          requiredMalesToDraw,
+          drawnMembers: [],          // 已鎖定抽出的組員陣列
+          isDrawn: false,
+          isAnimating: false
+        };
+      });
+
+      renderAll();
+    }
+
+    /**
+     * ============================================================================
+     * 畫面渲染邏輯（頂部資訊、五組卡片、右側待抽名單反黑）
+     * ============================================================================
+     */
+    function renderAll() {
+      renderHeaderStats();
+      renderTeamsGrid();
+      renderSidebarPool();
+    }
+
+    function renderHeaderStats() {
+      const totalPeople = 5 + state.pool.length;
+      const sizes = state.teams.map(t => t.targetTotalSize);
+      const minSize = Math.min(...sizes);
+      const maxSize = Math.max(...sizes);
+      const sizeRangeText = minSize === maxSize ? `每組 ${minSize} 人` : `每組 ${minSize}~${maxSize} 人`;
+
+      document.getElementById('summaryStats').textContent =
+        `總人數 ${totalPeople} 人（組長 5 人 + 組員 ${state.pool.length} 人）｜分 5 組，${sizeRangeText}`;
+
+      const ruleBadge = document.getElementById('ruleBadge');
+      ruleBadge.textContent = state.leaderCountsTowardQuota
+        ? '每組 2 位女生（含組長）'
+        : '每組組員另抽 2 位女生';
+
+      const completedCount = state.teams.filter(t => t.isDrawn).length;
+      document.getElementById('drawProgressText').textContent = `已完成 ${completedCount} / 5 組`;
+
+      // 控制「一鍵依序全抽」按鈕狀態
+      const drawAllBtn = document.getElementById('drawAllBtn');
+      drawAllBtn.disabled = state.isDrawing || completedCount === 5;
+
+      // 檢查總人數是否足夠完成全部 5 組的性別條件
+      checkGlobalFeasibility();
+    }
+
+    function checkGlobalFeasibility() {
+      const banner = document.getElementById('globalWarningBanner');
+      const totalNeedF = state.teams.reduce((sum, t) => sum + (t.isDrawn ? 0 : t.requiredFemalesToDraw), 0);
+      const totalNeedM = state.teams.reduce((sum, t) => sum + (t.isDrawn ? 0 : t.requiredMalesToDraw), 0);
+      const availF = state.pool.filter(p => p.gender === 'F' && !p.assignedTeam).length;
+      const availM = state.pool.filter(p => p.gender === 'M' && !p.assignedTeam).length;
+
+      const warnings = [];
+      if (availF < totalNeedF) {
+        warnings.push(`剩餘女生（${availF} 人）少於未抽組別需求（${totalNeedF} 人）`);
+      }
+      if (availM < totalNeedM) {
+        warnings.push(`剩餘男生（${availM} 人）少於未抽組別需求（${totalNeedM} 人）`);
+      }
+
+      if (warnings.length > 0) {
+        banner.textContent = `⚠️ 注意：${warnings.join('；')}。抽籤時將自動以現有可用人員遞補，或請點擊「名單與人數設定」調整人數。`;
+        banner.classList.remove('hidden');
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+
+    function renderTeamsGrid() {
+      const grid = document.getElementById('teamsGrid');
+      grid.innerHTML = '';
+
+      state.teams.forEach((team) => {
+        const isLeaderFemale = team.leader.gender === 'F';
+        const card = document.createElement('div');
+        card.id = `team-card-${team.teamIndex}`;
+        card.className = `rounded-2xl border transition-all duration-300 flex flex-col justify-between overflow-hidden shadow-lg ${
+          team.isDrawn
+            ? 'bg-slate-900/95 border-indigo-500/40 shadow-indigo-950/20'
+            : team.isAnimating
+              ? 'bg-slate-900 border-indigo-400 ring-2 ring-indigo-500/40'
+              : 'bg-slate-900/85 border-slate-800 hover:border-slate-700'
+        }`;
+
+        // 計算本組最終女生數量顯示
+        const totalFemalesInTeam = (isLeaderFemale ? 1 : 0) + team.drawnMembers.filter(m => m.gender === 'F').length;
+
+        // 卡片上半部：組別標題 + 組長 + 組員插槽
+        let slotsHTML = '';
+        for (let i = 0; i < team.memberSlotsCount; i++) {
+          const member = team.drawnMembers[i];
+          if (member) {
+            const isF = member.gender === 'F';
+            slotsHTML += `
+              <div id="team-${team.teamIndex}-slot-${i}"
+                class="animate-pop-lock flex items-center justify-between px-3.5 py-2.5 rounded-xl border ${
+                  isF
+                    ? 'bg-rose-950/35 border-rose-500/35 text-rose-100'
+                    : 'bg-sky-950/35 border-sky-500/35 text-sky-100'
+                }">
+                <div class="flex items-center gap-2.5">
+                  <span class="w-5 h-5 rounded-full text-xs font-bold flex items-center justify-center ${
+                    isF ? 'bg-rose-500/30 text-rose-200' : 'bg-sky-500/30 text-sky-200'
+                  }">${i + 1}</span>
+                  <span class="font-bold text-sm sm:text-base tracking-wide">${escapeHTML(member.name)}</span>
+                </div>
+                <span class="text-xs font-semibold px-2 py-0.5 rounded-md ${
+                  isF ? 'bg-rose-500/20 text-rose-300' : 'bg-sky-500/20 text-sky-300'
+                }">${isF ? '女' : '男'}</span>
+              </div>
+            `;
+          } else {
+            // 尚未抽出的空插槽（動畫期間 JS 會直接操作此 DOM 的文字與樣式）
+            slotsHTML += `
+              <div id="team-${team.teamIndex}-slot-${i}"
+                class="flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-dashed border-slate-700/80 bg-slate-950/50 text-slate-500 transition-all">
+                <div class="flex items-center gap-2.5">
+                  <span class="w-5 h-5 rounded-full bg-slate-800 text-slate-400 text-xs font-bold flex items-center justify-center">${i + 1}</span>
+                  <span class="slot-name text-sm font-medium">待抽出組員...</span>
+                </div>
+                <span class="slot-tag text-xs px-2 py-0.5 rounded bg-slate-800/80 text-slate-500">空位</span>
+              </div>
+            `;
+          }
+        }
+
+        card.innerHTML = `
+          <div>
+            <!-- 卡片標頭 -->
+            <div class="px-4 py-3 bg-slate-800/60 border-b border-slate-800 flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full ${team.isDrawn ? 'bg-emerald-400' : 'bg-indigo-400'}"></span>
+                <h3 class="font-extrabold text-base sm:text-lg text-white">${escapeHTML(team.teamName)}</h3>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-slate-700/90 text-slate-200">
+                  共 ${team.targetTotalSize} 人
+                </span>
+                ${team.isDrawn ? `
+                  <span class="text-xs font-bold px-2 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                    ${totalFemalesInTeam} 女
+                  </span>
+                ` : ''}
+              </div>
+            </div>
+
+            <!-- 組長區塊 -->
+            <div class="p-4 pb-2">
+              <div class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-slate-800/80 border border-amber-500/35">
+                <div class="flex items-center gap-2.5">
+                  <span class="text-base" title="組長">👑</span>
+                  <div>
+                    <div class="text-[11px] font-semibold text-amber-300/90 leading-none mb-0.5">組長</div>
+                    <div class="font-extrabold text-sm sm:text-base text-white">${escapeHTML(team.leader.name)}</div>
+                  </div>
+                </div>
+                <span class="text-xs font-bold px-2.5 py-1 rounded-lg ${
+                  isLeaderFemale
+                    ? 'bg-rose-500/25 text-rose-200 border border-rose-500/35'
+                    : 'bg-sky-500/25 text-sky-200 border border-sky-500/35'
+                }">
+                  ${isLeaderFemale ? '女' : '男'}
+                </span>
+              </div>
+            </div>
+
+            <!-- 組員插槽列表 -->
+            <div class="px-4 py-2 space-y-2">
+              ${slotsHTML}
+            </div>
+          </div>
+
+          <!-- 卡片底部按鈕 -->
+          <div class="p-4 pt-3">
+            ${
+              team.isDrawn
+                ? `<div class="w-full py-2.5 px-4 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-sm font-bold text-center flex items-center justify-center gap-1.5">
+                    <span>✅</span>
+                    <span>本組已完成抽籤（需 ${team.requiredFemalesToDraw} 女 ${team.requiredMalesToDraw} 男）</span>
+                   </div>`
+                : `<button type="button"
+                    data-draw-team="${team.teamIndex}"
+                    ${state.isDrawing ? 'disabled' : ''}
+                    class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-bold text-sm sm:text-base shadow-lg shadow-indigo-600/20 transition-all active:scale-[0.98] flex items-center justify-center gap-2">
+                    <span>🎲</span>
+                    <span>${team.isAnimating ? '正在抽出組員...' : `抽出本組組員（${team.memberSlotsCount}人）`}</span>
+                   </button>`
+            }
+          </div>
+        `;
+
+        grid.appendChild(card);
+      });
+
+      // 綁定各組「抽出本組組員」按鈕事件
+      grid.querySelectorAll('button[data-draw-team]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const teamIdx = parseInt(btn.getAttribute('data-draw-team'), 10);
+          drawForTeam(teamIdx);
+        });
+      });
+    }
+
+    function renderSidebarPool() {
+      const females = state.pool.filter(p => p.gender === 'F');
+      const males = state.pool.filter(p => p.gender === 'M');
+
+      const availF = females.filter(p => !p.assignedTeam).length;
+      const availM = males.filter(p => !p.assignedTeam).length;
+      const availTotal = availF + availM;
+
+      document.getElementById('poolTotalCounter').textContent = `剩餘 ${availTotal} / ${state.pool.length}`;
+      document.getElementById('femaleCounter').textContent = `剩餘 ${availF} / ${females.length} 人`;
+      document.getElementById('maleCounter').textContent = `剩餘 ${availM} / ${males.length} 人`;
+
+      const femaleContainer = document.getElementById('femalePoolList');
+      const maleContainer = document.getElementById('malePoolList');
+
+      femaleContainer.innerHTML = females.length
+        ? females.map(person => createPoolChipHTML(person)).join('')
+        : '<span class="text-xs text-slate-500">無女生待抽名單</span>';
+
+      maleContainer.innerHTML = males.length
+        ? males.map(person => createPoolChipHTML(person)).join('')
+        : '<span class="text-xs text-slate-500">無男生待抽名單</span>';
+    }
+
+    // 產生右側名單名牌（已抽出則反黑 + 刪除線 + 組別標籤）
+    function createPoolChipHTML(person) {
+      const isAssigned = Boolean(person.assignedTeam);
+      const isF = person.gender === 'F';
+
+      if (isAssigned) {
+        // 反黑已抽出狀態
+        return `
+          <div id="pool-chip-${person.id}"
+            class="px-2.5 py-1.5 rounded-lg bg-slate-800/90 border border-slate-800 text-slate-500 text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-all duration-300 select-none">
+            <span class="line-through decoration-slate-500/80">${escapeHTML(person.name)}</span>
+            <span class="px-1.5 py-0.2 rounded bg-slate-900 text-slate-400 text-[11px] font-bold border border-slate-700/70">
+              ${escapeHTML(person.assignedTeam)}
+            </span>
+          </div>
+        `;
+      }
+
+      // 尚未抽出的明亮待抽狀態
+      return `
+        <div id="pool-chip-${person.id}"
+          class="px-3 py-1.5 rounded-lg border text-xs sm:text-sm font-semibold transition-all duration-300 ${
+            isF
+              ? 'bg-rose-500/10 border-rose-500/30 text-rose-200 shadow-sm'
+              : 'bg-sky-500/10 border-sky-500/30 text-sky-200 shadow-sm'
+          }">
+          ${escapeHTML(person.name)}
+        </div>
+      `;
+    }
+
+    /**
+     * ============================================================================
+     * 核心抽籤演算法與老虎機逐一鎖定動畫
+     * ============================================================================
+     */
+    function selectCandidatesForTeam(team) {
+      const availFemales = shuffleArray(state.pool.filter(p => p.gender === 'F' && !p.assignedTeam));
+      const availMales = shuffleArray(state.pool.filter(p => p.gender === 'M' && !p.assignedTeam));
+
+      const selected = [];
+
+      // 1. 優先抽取本組所需的女生名額
+      const takeF = Math.min(team.requiredFemalesToDraw, availFemales.length);
+      for (let i = 0; i < takeF; i++) {
+        selected.push(availFemales.pop());
+      }
+
+      // 2. 再抽取本組所需的男生名額
+      const takeM = Math.min(team.requiredMalesToDraw, availMales.length);
+      for (let i = 0; i < takeM; i++) {
+        selected.push(availMales.pop());
+      }
+
+      // 3. 若因自訂名單人數不足導致插槽未滿，從剩餘可用人員中遞補
+      const remainingNeeded = team.memberSlotsCount - selected.length;
+      if (remainingNeeded > 0) {
+        const leftovers = shuffleArray([...availFemales, ...availMales]);
+        for (let i = 0; i < Math.min(remainingNeeded, leftovers.length); i++) {
+          selected.push(leftovers[i]);
+        }
+      }
+
+      // 將抽出的名單順序隨機洗牌，讓動畫揭曉時男女出現順序更有驚喜感
+      return shuffleArray(selected);
+    }
+
+    async function drawForTeam(teamIndex) {
+      const team = state.teams[teamIndex];
+      if (!team || team.isDrawn || state.isDrawing) return;
+
+      const availableAll = state.pool.filter(p => !p.assignedTeam);
+      if (availableAll.length === 0) {
+        showToast('待抽名單已無剩餘人員！', 'warning');
+        return;
+      }
+
+      state.isDrawing = true;
+      team.isAnimating = true;
+      renderTeamsGrid();
+      renderHeaderStats();
+
+      // 預先依據規則決定本組中選名單（確保不重複與性別比例）
+      const chosenMembers = selectCandidatesForTeam(team);
+      const candidateNamesPool = availableAll.map(p => p.name);
+
+      // 對每個組員插槽執行動畫：先快速滾動所有未鎖定插槽，再每隔 320ms 逐一鎖定揭曉
+      const baseSpinDuration = 950; // 首位組員鎖定前的基礎滾動時間 (ms)
+      const staggerInterval = 320;  // 每位組員依序鎖定的間隔時間 (ms)
+
+      const lockPromises = chosenMembers.map((member, slotIdx) => {
+        return new Promise((resolve) => {
+          const slotEl = document.getElementById(`team-${teamIndex}-slot-${slotIdx}`);
+          if (slotEl) {
+            slotEl.classList.add('slot-rolling');
+          }
+
+          // 啟動老虎機快速換字計時器
+          const spinTimer = setInterval(() => {
+            const targetSlot = document.getElementById(`team-${teamIndex}-slot-${slotIdx}`);
+            if (!targetSlot) return;
+            const nameSpan = targetSlot.querySelector('.slot-name');
+            const tagSpan = targetSlot.querySelector('.slot-tag');
+            if (nameSpan) {
+              const randomName = candidateNamesPool[Math.floor(Math.random() * candidateNamesPool.length)] || member.name;
+              nameSpan.textContent = randomName;
+              nameSpan.className = 'slot-name text-sm sm:text-base font-bold text-indigo-200';
+            }
+            if (tagSpan) {
+              tagSpan.textContent = '抽選中';
+              tagSpan.className = 'slot-tag text-xs px-2 py-0.5 rounded bg-indigo-500/30 text-indigo-200';
+            }
+            if (slotIdx === 0) SoundFX.playTick();
+          }, 55);
+
+          // 到達該插槽的鎖定時間點
+          const lockDelay = baseSpinDuration + slotIdx * staggerInterval;
+          setTimeout(() => {
+            clearInterval(spinTimer);
+
+            // 標記該員已分配至本組，並立即更新右側名單池（即時反黑！）
+            const shortTeamLabel = `第${teamIndex + 1}組`;
+            member.assignedTeam = shortTeamLabel;
+            team.drawnMembers[slotIdx] = member;
+
+            // 播放鎖定音效
+            SoundFX.playLock(slotIdx);
+
+            // 更新插槽視覺為鎖定狀態
+            const finalSlot = document.getElementById(`team-${teamIndex}-slot-${slotIdx}`);
+            if (finalSlot) {
+              const isF = member.gender === 'F';
+              finalSlot.className = `animate-pop-lock flex items-center justify-between px-3.5 py-2.5 rounded-xl border ${
+                isF
+                  ? 'bg-rose-950/40 border-rose-500/45 text-rose-100 shadow-md shadow-rose-950/30'
+                  : 'bg-sky-950/40 border-sky-500/45 text-sky-100 shadow-md shadow-sky-950/30'
+              }`;
+              finalSlot.innerHTML = `
+                <div class="flex items-center gap-2.5">
+                  <span class="w-5 h-5 rounded-full text-xs font-bold flex items-center justify-center ${
+                    isF ? 'bg-rose-500/30 text-rose-200' : 'bg-sky-500/30 text-sky-200'
+                  }">${slotIdx + 1}</span>
+                  <span class="font-bold text-sm sm:text-base tracking-wide">${escapeHTML(member.name)}</span>
+                </div>
+                <span class="text-xs font-semibold px-2 py-0.5 rounded-md ${
+                  isF ? 'bg-rose-500/20 text-rose-300' : 'bg-sky-500/20 text-sky-300'
+                }">${isF ? '女' : '男'}</span>
+              `;
+            }
+
+            // 即時刷新右側待抽名單池（該人名立刻反黑並標上第X組）
+            renderSidebarPool();
+            resolve();
+          }, lockDelay);
+        });
+      });
+
+      await Promise.all(lockPromises);
+
+      // 整組抽籤完成
+      team.isAnimating = false;
+      team.isDrawn = true;
+      state.isDrawing = false;
+      SoundFX.playComplete();
+
+      renderAll();
+    }
+
+    /**
+     * 一鍵依序全抽：依序對所有尚未抽籤的組別執行動畫
+     */
+    async function drawAllSequentially() {
+      if (state.isDrawing) return;
+      state.isAutoDrawingAll = true;
+
+      for (let i = 0; i < state.teams.length; i++) {
+        if (!state.isAutoDrawingAll) break; // 若中途按了重置則中斷
+        if (!state.teams[i].isDrawn) {
+          await drawForTeam(i);
+          // 組與組之間短暫停頓 350ms 讓視覺更清晰
+          if (i < state.teams.length - 1 && state.isAutoDrawingAll) {
+            await new Promise(r => setTimeout(r, 350));
+          }
+        }
+      }
+
+      if (state.isAutoDrawingAll) {
+        state.isAutoDrawingAll = false;
+        showToast('🎉 全部五組已順利完成抽籤分組！', 'success');
+      }
+    }
+
+    /**
+     * 重置抽籤：保留目前名單與組長設定，清空所有已抽出狀態
+     */
+    function resetLottery() {
+      state.isAutoDrawingAll = false;
+      if (state.isDrawing) {
+        showToast('正在進行抽籤動畫，請稍候片刻再重置', 'warning');
+        return;
+      }
+
+      const leadersConfig = state.teams.map(t => ({
+        teamIndex: t.teamIndex,
+        teamName: t.teamName,
+        name: t.leader.name,
+        gender: t.leader.gender
+      }));
+      const females = state.pool.filter(p => p.gender === 'F').map(p => p.name);
+      const males = state.pool.filter(p => p.gender === 'M').map(p => p.name);
+
+      initializeData(leadersConfig, females, males, state.leaderCountsTowardQuota);
+      showToast('🔄 已重置所有分組與待抽名單', 'info');
+    }
+
+    /**
+     * 複製分組結果至剪貼簿（使用 execCommand 相容 iFrame 環境）
+     */
+    function copyResultsToClipboard() {
+      const lines = ['【抽籤分組結果】', ''];
+      state.teams.forEach(team => {
+        const leaderGender = team.leader.gender === 'F' ? '女' : '男';
+        lines.push(`■ ${team.teamName}（共 ${team.targetTotalSize} 人）`);
+        lines.push(`  👑 組長：${team.leader.name} (${leaderGender})`);
+        if (team.drawnMembers.length > 0) {
+          const membersText = team.drawnMembers
+            .map(m => `${m.name}(${m.gender === 'F' ? '女' : '男'})`)
+            .join('、');
+          lines.push(`  👥 組員：${membersText}`);
+        } else {
+          lines.push(`  👥 組員：（尚未抽出）`);
+        }
+        lines.push('');
+      });
+
+      const text = lines.join('\n').trim();
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+
+      try {
+        document.execCommand('copy');
+        showToast('📋 已成功複製五組分組結果到剪貼簿！', 'success');
+      } catch (err) {
+        showToast('複製失敗，請手動選取複製', 'error');
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 名單與規則設定 Modal 互動與即時驗證
+     * ============================================================================
+     */
+    function openSettingsModal() {
+      if (state.isDrawing) {
+        showToast('抽籤動畫進行中，請稍候再開啟設定', 'warning');
+        return;
+      }
+
+      const modal = document.getElementById('settingsModal');
+      const leadersGrid = document.getElementById('leadersFormGrid');
+      const quotaCheckbox = document.getElementById('leaderCountsTowardQuota');
+      const femaleTextarea = document.getElementById('femaleTextarea');
+      const maleTextarea = document.getElementById('maleTextarea');
+
+      quotaCheckbox.checked = state.leaderCountsTowardQuota;
+
+      // 填入目前 5 位組長資料
+      leadersGrid.innerHTML = state.teams.map((team, idx) => `
+        <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-col gap-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-indigo-300">${escapeHTML(team.teamName)}組長</span>
+            <select data-leader-gender="${idx}"
+              class="text-xs font-bold rounded-lg px-2 py-1 bg-slate-800 border border-slate-700 text-slate-100 outline-none focus:border-indigo-500">
+              <option value="F" ${team.leader.gender === 'F' ? 'selected' : ''}>女生 (女)</option>
+              <option value="M" ${team.leader.gender === 'M' ? 'selected' : ''}>男生 (男)</option>
+            </select>
+          </div>
+          <input type="text" data-leader-name="${idx}" value="${escapeHTML(team.leader.name)}"
+            placeholder="輸入組長姓名"
+            class="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 focus:border-indigo-500 text-sm text-white outline-none" />
+        </div>
+      `).join('');
+
+      // 填入目前待抽名單
+      femaleTextarea.value = state.pool.filter(p => p.gender === 'F').map(p => p.name).join('\n');
+      maleTextarea.value = state.pool.filter(p => p.gender === 'M').map(p => p.name).join('\n');
+
+      // 綁定即時驗證監聽
+      leadersGrid.querySelectorAll('select, input').forEach(el => {
+        el.addEventListener('input', updateModalValidation);
+        el.addEventListener('change', updateModalValidation);
+      });
+
+      updateModalValidation();
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeSettingsModal() {
+      const modal = document.getElementById('settingsModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function parseLines(text) {
+      return text
+        .split(/\r?\n/)
+        .map(s => s.trim())
+        .filter(s => s.length > 0);
+    }
+
+    function updateModalValidation() {
+      const females = parseLines(document.getElementById('femaleTextarea').value);
+      const males = parseLines(document.getElementById('maleTextarea').value);
+      const countsTowardQuota = document.getElementById('leaderCountsTowardQuota').checked;
+
+      document.getElementById('modalFemaleCount').textContent = `${females.length} 人`;
+      document.getElementById('modalMaleCount').textContent = `${males.length} 人`;
+      document.getElementById('ruleExplanationText').textContent = countsTowardQuota
+        ? '勾選時：若組長為女生，本組再抽 1 位女生；若組長為男生，本組抽 2 位女生（最終每組固定 2 女）。'
+        : '未勾選時：不論組長性別，每組組員皆額外抽出 2 位女生。';
+
+      // 讀取目前表單中的 5 位組長性別
+      const leaderGenders = [];
+      document.querySelectorAll('[data-leader-gender]').forEach(sel => {
+        leaderGenders.push(sel.value);
+      });
+
+      const totalMembers = females.length + males.length;
+      const totalPeople = 5 + totalMembers;
+      const baseSlots = Math.floor(totalMembers / 5);
+      const rem = totalMembers % 5;
+
+      // 計算共需要多少位待抽女生與男生
+      let requiredFemales = 0;
+      leaderGenders.forEach(g => {
+        requiredFemales += (countsTowardQuota && g === 'F') ? 1 : 2;
+      });
+      const requiredMales = Math.max(0, totalMembers - requiredFemales);
+
+      const box = document.getElementById('modalValidationBox');
+      const issues = [];
+
+      if (totalPeople < 25 || totalPeople > 30) {
+        issues.push(`目前總人數為 ${totalPeople} 人（建議 25~30 人以符合每組 5~6 人，目前每組將分配 ${baseSlots + 1}~${baseSlots + (rem > 0 ? 2 : 1)} 人）。`);
+      }
+      if (females.length < requiredFemales) {
+        issues.push(`待抽女生人數不足！依規則共需 ${requiredFemales} 位待抽女生，但目前僅輸入 ${females.length} 位。`);
+      }
+      if (males.length < requiredMales) {
+        issues.push(`待抽男生人數不足！依規則共需 ${requiredMales} 位待抽男生，但目前僅輸入 ${males.length} 位。`);
+      }
+
+      if (issues.length === 0) {
+        box.className = 'p-3.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-200 text-sm';
+        box.innerHTML = `✅ <strong>人數配置完美符合規則！</strong> 總計 ${totalPeople} 人（組長 5 人 + 待抽組員 ${totalMembers} 人），需抽 ${requiredFemales} 女、${requiredMales} 男。`;
+      } else {
+        box.className = 'p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm space-y-1';
+        box.innerHTML = `<strong>⚠️ 人數檢核提醒：</strong><ul class="list-disc pl-5 mt-1 space-y-0.5">${issues.map(i => `<li>${i}</li>`).join('')}</ul>`;
+      }
+    }
+
+    function saveSettingsFromModal() {
+      const countsTowardQuota = document.getElementById('leaderCountsTowardQuota').checked;
+      const females = parseLines(document.getElementById('femaleTextarea').value);
+      const males = parseLines(document.getElementById('maleTextarea').value);
+
+      const updatedLeaders = [];
+      for (let i = 0; i < 5; i++) {
+        const nameInput = document.querySelector(`[data-leader-name="${i}"]`);
+        const genderSelect = document.querySelector(`[data-leader-gender="${i}"]`);
+        updatedLeaders.push({
+          teamIndex: i,
+          teamName: state.teams[i].teamName,
+          name: (nameInput?.value || '').trim() || `組長${i + 1}`,
+          gender: genderSelect?.value || 'M'
+        });
+      }
+
+      initializeData(updatedLeaders, females, males, countsTowardQuota);
+      closeSettingsModal();
+      showToast('✅ 已套用最新名單與規則設定！', 'success');
+    }
+
+    function loadDefaultSampleInModal() {
+      document.getElementById('leaderCountsTowardQuota').checked = DEFAULT_DATA.leaderCountsTowardQuota;
+      DEFAULT_DATA.leaders.forEach((l, idx) => {
+        const nameInput = document.querySelector(`[data-leader-name="${idx}"]`);
+        const genderSelect = document.querySelector(`[data-leader-gender="${idx}"]`);
+        if (nameInput) nameInput.value = l.name;
+        if (genderSelect) genderSelect.value = l.gender;
+      });
+      document.getElementById('femaleTextarea').value = DEFAULT_DATA.females.join('\n');
+      document.getElementById('maleTextarea').value = DEFAULT_DATA.males.join('\n');
+      updateModalValidation();
+      showToast('已載入預設 28 人範例名單', 'info');
+    }
+
+    // XSS 安全跳脫字元
+    function escapeHTML(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    /**
+     * ============================================================================
+     * 頁面載入與事件綁定
+     * ============================================================================
+     */
+    window.addEventListener('DOMContentLoaded', () => {
+      // 初始化預設資料
+      initializeData(
+        DEFAULT_DATA.leaders,
+        DEFAULT_DATA.females,
+        DEFAULT_DATA.males,
+        DEFAULT_DATA.leaderCountsTowardQuota
+      );
+
+      // 頂部功能按鈕事件
+      document.getElementById('openSettingsBtn').addEventListener('click', openSettingsModal);
+      document.getElementById('closeSettingsBtn').addEventListener('click', closeSettingsModal);
+      document.getElementById('cancelSettingsBtn').addEventListener('click', closeSettingsModal);
+      document.getElementById('saveSettingsBtn').addEventListener('click', saveSettingsFromModal);
+      document.getElementById('loadDefaultBtn').addEventListener('click', loadDefaultSampleInModal);
+
+      document.getElementById('drawAllBtn').addEventListener('click', drawAllSequentially);
+      document.getElementById('resetBtn').addEventListener('click', resetLottery);
+      document.getElementById('copyResultBtn').addEventListener('click', copyResultsToClipboard);
+
+      // 音效切換
+      document.getElementById('soundToggleBtn').addEventListener('click', () => {
+        state.soundEnabled = !state.soundEnabled;
+        document.getElementById('soundIcon').textContent = state.soundEnabled ? '🔊' : '🔇';
+        document.getElementById('soundLabel').textContent = state.soundEnabled ? '音效開' : '靜音';
+        if (state.soundEnabled) SoundFX.playLock(2);
+      });
+
+      // 設定視窗內即時輸入驗證
+      document.getElementById('femaleTextarea').addEventListener('input', updateModalValidation);
+      document.getElementById('maleTextarea').addEventListener('input', updateModalValidation);
+      document.getElementById('leaderCountsTowardQuota').addEventListener('change', updateModalValidation);
+
+      // 點擊 Modal 外部遮罩關閉
+      document.getElementById('settingsModal').addEventListener('click', (e) => {
+        if (e.target.id === 'settingsModal') closeSettingsModal();
+      });
+    });
+  </script>
+</body>
+</html>
